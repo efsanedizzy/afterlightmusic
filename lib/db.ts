@@ -7,6 +7,7 @@ export type StoredTrack = {
   mimeType: string;
   size: number;
   createdAt: string;
+  walletAddress: string | null;
 };
 
 function database() {
@@ -24,16 +25,18 @@ async function ensureSchema() {
       url TEXT NOT NULL,
       pathname TEXT NOT NULL,
       mime_type VARCHAR(100) NOT NULL,
+      wallet_address VARCHAR(66),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
+  await sql`ALTER TABLE tracks ADD COLUMN IF NOT EXISTS wallet_address VARCHAR(66)`;
   return sql;
 }
 
 export async function getTracks(): Promise<StoredTrack[]> {
   const sql = await ensureSchema();
   const rows = await sql`
-    SELECT id::text, title, artist, mime_type, created_at
+    SELECT id::text, title, artist, mime_type, wallet_address, created_at
     FROM tracks ORDER BY created_at DESC LIMIT 50
   `;
   return rows.map((row) => ({
@@ -43,14 +46,15 @@ export async function getTracks(): Promise<StoredTrack[]> {
     mimeType: String(row.mime_type),
     size: 0,
     createdAt: new Date(String(row.created_at)).toISOString(),
+    walletAddress: row.wallet_address ? String(row.wallet_address) : null,
   }));
 }
 
-export async function insertTrack(track: { title: string; artist: string; url: string; pathname: string; mimeType: string }) {
+export async function insertTrack(track: { title: string; artist: string; url: string; pathname: string; mimeType: string; walletAddress: string }) {
   const sql = await ensureSchema();
   await sql`
-    INSERT INTO tracks (title, artist, url, pathname, mime_type)
-    VALUES (${track.title}, ${track.artist}, ${track.url}, ${track.pathname}, ${track.mimeType})
+    INSERT INTO tracks (title, artist, url, pathname, mime_type, wallet_address)
+    VALUES (${track.title}, ${track.artist}, ${track.url}, ${track.pathname}, ${track.mimeType}, ${track.walletAddress})
   `;
 }
 
