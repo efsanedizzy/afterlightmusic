@@ -1,0 +1,61 @@
+import { neon } from "@neondatabase/serverless";
+
+export type StoredTrack = {
+  id: string;
+  title: string;
+  artist: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+};
+
+function database() {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL tanımlı değil.");
+  return neon(process.env.DATABASE_URL);
+}
+
+async function ensureSchema() {
+  const sql = database();
+  await sql`
+    CREATE TABLE IF NOT EXISTS tracks (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      title VARCHAR(80) NOT NULL,
+      artist VARCHAR(80) NOT NULL,
+      url TEXT NOT NULL,
+      pathname TEXT NOT NULL,
+      mime_type VARCHAR(100) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  return sql;
+}
+
+export async function getTracks(): Promise<StoredTrack[]> {
+  const sql = await ensureSchema();
+  const rows = await sql`
+    SELECT id::text, title, artist, mime_type, created_at
+    FROM tracks ORDER BY created_at DESC LIMIT 50
+  `;
+  return rows.map((row) => ({
+    id: String(row.id),
+    title: String(row.title),
+    artist: String(row.artist),
+    mimeType: String(row.mime_type),
+    size: 0,
+    createdAt: new Date(String(row.created_at)).toISOString(),
+  }));
+}
+
+export async function insertTrack(track: { title: string; artist: string; url: string; pathname: string; mimeType: string }) {
+  const sql = await ensureSchema();
+  await sql`
+    INSERT INTO tracks (title, artist, url, pathname, mime_type)
+    VALUES (${track.title}, ${track.artist}, ${track.url}, ${track.pathname}, ${track.mimeType})
+  `;
+}
+
+export async function getTrackUrl(id: string) {
+  const sql = await ensureSchema();
+  const rows = await sql`SELECT url FROM tracks WHERE id::text = ${id} LIMIT 1`;
+  return rows[0]?.url ? String(rows[0].url) : null;
+}

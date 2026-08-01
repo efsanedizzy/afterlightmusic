@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { upload } from "@vercel/blob/client";
 
 type Track = { id: string; title: string; artist: string; mimeType: string; size: number; createdAt: string };
 
@@ -23,7 +24,14 @@ export default function Home() {
   const loadTracks = async () => {
     try { const res = await fetch("/api/tracks"); const data = await res.json() as { tracks: Track[] }; setTracks(data.tracks ?? []); } catch { setTracks([]); }
   };
-  useEffect(() => { loadTracks(); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/tracks")
+      .then((response) => response.json() as Promise<{ tracks: Track[] }>)
+      .then((data) => { if (!cancelled) setTracks(data.tracks ?? []); })
+      .catch(() => { if (!cancelled) setTracks([]); });
+    return () => { cancelled = true; };
+  }, []);
 
   const play = (track: Track) => {
     if (track.id.startsWith("demo-")) { setActive(track); setPlaying(false); setMessage("Örnek parça — kendi müziğini yüklediğinde burada çalacak."); return; }
@@ -33,12 +41,22 @@ export default function Home() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setLoading(true); setMessage("");
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const file = form.get("audio");
+    const title = String(form.get("title") ?? "").trim();
+    const artist = String(form.get("artist") ?? "").trim();
     try {
-      const response = await fetch("/api/tracks", { method: "POST", body: form });
-      const data = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(data.error || "Yükleme başarısız.");
-      event.currentTarget.reset(); setFileName(""); setMessage("Parçan yayında."); await loadTracks(); setTimeout(() => setUploadOpen(false), 900);
+      if (!(file instanceof File)) throw new Error("Bir ses dosyası seçmelisin.");
+      await upload(file.name, file, {
+        access: "public",
+        handleUploadUrl: "/api/upload",
+        clientPayload: JSON.stringify({ title, artist }),
+      });
+      formElement.reset(); setFileName(""); setMessage("Parçan yayında.");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await loadTracks();
+      setTimeout(() => setUploadOpen(false), 900);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Yükleme başarısız."); }
     finally { setLoading(false); }
   };
